@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -251,6 +253,39 @@ func TestAuditEventTypeValues(t *testing.T) {
 			t.Parallel()
 			if string(tt.et) != tt.want {
 				t.Errorf("AuditEventType = %q, want %q", tt.et, tt.want)
+			}
+		})
+	}
+}
+
+func TestByteReaderReturnsIOEOFAtEndOfInput(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		data []byte
+	}{
+		{name: "empty input", data: nil},
+		{name: "input fully consumed", data: []byte("ab")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := newByteReader(tt.data)
+			buf := make([]byte, 8)
+
+			n, err := r.Read(buf)
+			if len(tt.data) > 0 && (n != len(tt.data) || err != nil) {
+				t.Fatalf("first Read = (%d, %v), want (%d, nil)", n, err, len(tt.data))
+			}
+			if len(tt.data) == 0 && n != 0 {
+				t.Fatalf("first Read = (%d, %v), want 0 bytes", n, err)
+			}
+			if len(tt.data) > 0 {
+				n, err = r.Read(buf)
+			}
+			if n != 0 || !errors.Is(err, io.EOF) {
+				t.Errorf("Read at end of input = (%d, %v), want (0, io.EOF)", n, err)
 			}
 		})
 	}
