@@ -103,6 +103,9 @@ test-scripts:
     echo "Testing validation_decision.sh..."
     ./scripts/validation_decision.sh scripts/testdata/sessions.jsonl > /dev/null
     echo "  PASS"
+    echo "Testing alpha-release-prune-report.sh..."
+    ./scripts/test-alpha-release-prune-report.sh > /dev/null
+    echo "  PASS"
     echo "All script tests passed."
 
 # Run distribution smoke tests

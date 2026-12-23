@@ -495,16 +495,29 @@ jobs:
             --prerelease \
             "${ASSETS[@]}"
 
-      - name: Clean up old alpha releases
-        continue-on-error: true
+  alpha-prune-report:
+    name: Report old alpha releases
+    needs: [release]
+    # release can follow a skipped sign-and-notarize, which would skip this job without an explicit if.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Report only: the list of releases a cleanup would delete.
+      - name: Report alpha releases beyond the newest 30
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release list --limit 200 \
-            | grep 'alpha-' \
-            | tail -n +31 \
-            | awk '{print $1}' \
-            | xargs -I{} gh release delete {} --yes --cleanup-tag
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/alpha-release-prune-report.sh
 
   attest:
     name: Attest Alpha Release Provenance
