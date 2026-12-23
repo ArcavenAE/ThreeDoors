@@ -77,11 +77,15 @@ check "a failed listing fails the step" test "$rc" -ne 0
 
 ci="$here/../.github/workflows/ci.yml"
 job="$(awk '/^  [a-z0-9-]+:$/ {p = ($1 == "alpha-prune-report:")} p' "$ci")"
+# shellcheck disable=SC2016
 check "ci.yml deletes no release" bash -c '! grep -q "gh release delete" "$1"' _ "$ci"
 check "the report is its own job after release" has "$job" "    needs: [release]"
+check "the job still runs when signing was skipped" \
+    has "$job" "    if: \${{ !cancelled() && needs.release.result == 'success' }}"
 check "the job can only read contents" test "$(grep -A2 '^    permissions:' <<< "$job")" = "    permissions:
       contents: read
     runs-on: ubuntu-latest"
+# shellcheck disable=SC2016
 check "the job runs the report and does not continue on error" \
     bash -c 'grep -q "run: ./scripts/alpha-release-prune-report.sh" <<< "$1" && ! grep -q continue-on-error <<< "$1"' _ "$job"
 
