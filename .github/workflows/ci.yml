@@ -5,6 +5,9 @@ on:
     branches: [develop, main]
   push:
     branches: [develop]
+  # Manual run, to prove Docker E2E on a branch before it merges. Push-only jobs
+  # (binaries, signing, release, attest) do not run on it.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -232,7 +235,7 @@ jobs:
 
   test-docker-e2e:
     name: Docker E2E Tests
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner (Audit all outbound calls)
