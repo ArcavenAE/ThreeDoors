@@ -11,7 +11,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   # Detect which files changed to skip expensive jobs on docs-only PRs.
@@ -105,6 +105,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true' || needs.changes.outputs.docker == 'true' || github.event_name == 'push'
     runs-on: ubuntu-latest
+    outputs:
+      coverage-artifact: ${{ steps.coverage-upload.outputs.artifact-id }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -149,7 +151,9 @@ jobs:
         run: go test ./... -v -count=1 -race -coverprofile=coverage.out -covermode=atomic
 
       - name: Display coverage summary
-        run: go tool cover -func=coverage.out
+        run: |
+          go tool cover -func=coverage.out > coverage-summary.txt
+          cat coverage-summary.txt
 
       - name: Enforce coverage floor
         env:
@@ -162,15 +166,47 @@ jobs:
             exit 1
           fi
 
-      - name: Post coverage comment on PR
+      - name: Upload coverage summary for the PR comment
+        id: coverage-upload
         if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-summary
+          path: coverage-summary.txt
+          retention-days: 1
+          overwrite: true
+
+      - name: Validate build
+        run: go build -o /dev/null ./cmd/threedoors
+
+  # The only job that may write to a pull request. It runs on pull_request only,
+  # so no other event holds that grant.
+  coverage-comment:
+    name: Coverage Comment
+    needs: quality-gate
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.quality-gate.outputs.coverage-artifact != '' }}
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: coverage-summary
+
+      - name: Post coverage comment on PR
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
-            const { execSync } = require('child_process');
-            const summary = execSync('go tool cover -func=coverage.out').toString();
+            const summary = fs.readFileSync('coverage-summary.txt', 'utf8');
             const totalLine = summary.split('\n').find(l => l.startsWith('total:'));
             const coverage = totalLine ? totalLine.match(/[\d.]+%/)?.[0] : 'unknown';
             const body = `## Coverage Report\n\n**Total coverage: ${coverage}**\n\n<details>\n<summary>Package breakdown</summary>\n\n\`\`\`\n${summary}\`\`\`\n</details>`;
@@ -195,9 +231,6 @@ jobs:
                 body,
               });
             }
-
-      - name: Validate build
-        run: go build -o /dev/null ./cmd/threedoors
 
   benchmarks:
     name: Performance Benchmarks
